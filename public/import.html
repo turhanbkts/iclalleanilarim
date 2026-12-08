@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Anıları aktar</title>
+<style>
+  body { font-family: Georgia, serif; background:#f6f1ea; color:#333; margin:0; padding:24px 16px; }
+  .box { max-width:640px; margin:0 auto; background:#fff; border-radius:12px; padding:24px; box-shadow:0 4px 12px rgba(0,0,0,0.05); }
+  h1 { font-size:1.3rem; font-weight:normal; color:#7a5c58; margin-top:0; }
+  button { padding:12px 22px; font-size:1rem; border:none; border-radius:24px; background:#7a5c58; color:#fff; cursor:pointer; }
+  button:disabled { opacity:.6; cursor:not-allowed; }
+  input[type=file] { display:block; margin:16px 0; }
+  #log { margin-top:20px; font-size:.95rem; line-height:1.6; }
+  .ok { color:#2e7d32; }
+  .skip { color:#777; }
+  .err { color:#b00020; }
+</style>
+</head>
+<body>
+<div class="box">
+  <h1>Anıları aktar</h1>
+  <p>Yedek dosyasını seç (<code>iclal-anilar-yedek.json</code>), sonra Başlat'a bas. İşlem bitene kadar bu sekmeyi kapatma.</p>
+  <input type="file" id="file" accept=".json,application/json">
+  <button id="start">Başlat</button>
+  <div id="log"></div>
+</div>
+
+<script>
+const logEl = document.getElementById("log");
+const startBtn = document.getElementById("start");
+
+function line(text, cls) {
+  const d = document.createElement("div");
+  d.textContent = text;
+  if (cls) d.className = cls;
+  logEl.appendChild(d);
+  return d;
+}
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const keyOf = (m) => String(m.name || "").trim() + "\u0000" + String(m.text || "").trim();
+
+async function getExisting() {
+  const res = await fetch("/api/memories", { cache: "no-store" });
+  if (!res.ok) throw new Error("Anı listesi okunamadı (" + res.status + ")");
+  return await res.json();
+}
+
+async function importOne(m) {
+  let photoId = "";
+  if (m.photoData) {
+    const blob = await (await fetch(m.photoData)).blob();
+    const up = await fetch("/api/photo", {
+      method: "PUT",
+      headers: { "Content-Type": "image/jpeg" },
+      body: blob
+    });
+    if (!up.ok) throw new Error("fotoğraf yüklenemedi (" + up.status + ")");
+    photoId = (await up.json()).photoId;
+  }
+  const res = await fetch("/api/memories", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: m.name, text: m.text, photoId })
+  });
+  if (!res.ok) throw new Error("anı kaydedilemedi (" + res.status + ")");
+}
+
+startBtn.onclick = async () => {
+  const file = document.getElementById("file").files[0];
+  if (!file) {
+    line("Önce yedek dosyasını seç.", "err");
+    return;
+  }
+  startBtn.disabled = true;
+  logEl.textContent = "";
+
+  try {
+    const list = JSON.parse(await file.text());
+    if (!Array.isArray(list)) throw new Error("Bu bir anı yedeği değil.");
+    list.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)); // eskiden yeniye
+
+    const existing = new Set((await getExisting()).map(keyOf));
+    line(list.length + " anı bulundu, sitede şu an " + existing.size + " anı var.");
+
+    let added = 0;
+    let skipped = 0;
+    let failed = 0;
+
+    for (let i = 0; i < list.length; i++) {
+      const m = list[i];
+      const label = (i + 1) + "/" + list.length + " " + m.name;
+
+      if (existing.has(keyOf(m))) {
+        line(label + ": zaten var, atlandı.", "skip");
+        skipped++;
+        continue;
+      }
+
+      const row = line(label + ": ekleniyor...");
+      try {
+        await importOne(m);
+        row.textContent = label + ": eklendi.";
+        row.className = "ok";
+        added++;
+      } catch (e) {
+        row.textContent = label + ": HATA, " + e.message;
+        row.className = "err";
+        failed++;
+      }
+      await wait(1500);
+    }
+
+    // Kontrol: yedekteki her anı sitede görünüyor mu?
+    await wait(1500);
+    const after = new Set((await getExisting()).map(keyOf));
+    const missing = list.filter((m) => !after.has(keyOf(m))).length;
+
+    line("");
+    line("Eklenen: " + added + ", atlanan: " + skipped + ", hatalı: " + failed + ".");
+    if (missing === 0) {
+      line("Kontrol tamam: yedekteki tüm anılar sitede.", "ok");
+    } else {
+      line("Dikkat: " + missing + " anı sitede görünmüyor. Başlat'a tekrar bas, eksik olanlar eklenir, olanlar atlanır.", "err");
+    }
+  } catch (e) {
+    line("Hata: " + e.message, "err");
+  }
+
+  startBtn.disabled = false;
+};
+</script>
+</body>
+</html>
