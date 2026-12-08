@@ -1,0 +1,13 @@
+{
+  "name": "iclalleanilarim",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-01-01",
+  "workers_dev": true,
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS"
+  },
+  "kv_namespaces": [
+    { "binding": "MEMORIES", "id": "ac30f9f97b3e40f69f1d63e3c4dbbbe5" }
+  ]
+}
