@@ -11,6 +11,8 @@
   #photo { display:none; width:100%; max-height:420px; object-fit:cover; border-radius:12px; background:#ddd; }
   #text { font-size:1.15rem; line-height:1.6; margin:20px 8px 8px; white-space:pre-wrap; }
   #author { color:#777; font-style:italic; margin-bottom:24px; }
+  #songBox { display:none; margin:0 8px 24px; }
+  #songBox iframe { width:100%; border:0; border-radius:12px; display:block; }
   .buttons { display:flex; gap:12px; justify-content:center; flex-wrap:wrap; margin-bottom:32px; }
   button { padding:12px 22px; font-size:1rem; border:none; border-radius:24px; background:#7a5c58; color:#fff; cursor:pointer; transition: background 0.2s; }
   button:hover:not(:disabled) { background:#5e443f; }
@@ -49,6 +51,7 @@
   <img id="photo" alt="Anı fotoğrafı">
   <div id="text">Anılar yükleniyor...</div>
   <div id="author"></div>
+  <div id="songBox"></div>
   <div class="buttons">
     <button id="changeBtn">Anıyı Değiştir</button>
     <button id="addBtn">Anı Ekle</button>
@@ -74,6 +77,8 @@
   <textarea id="memoryInput" placeholder="İclal ile ilgili bir anını yaz..."></textarea>
   <label>Fotoğraf (İsteğe bağlı)</label>
   <input type="file" id="photoInput" accept="image/*">
+  <label>Şarkı linki (İsteğe bağlı, YouTube ya da Spotify)</label>
+  <input type="text" id="songInput" placeholder="https://www.youtube.com/watch?v=...">
   <div class="buttons" style="margin:16px 0 0;">
     <button id="saveBtn">Kaydet</button>
     <button id="cancelBtn" style="background:#aaa;">Vazgeç</button>
@@ -106,6 +111,7 @@ function markSeen(id) {
 const photoEl = document.getElementById("photo");
 const textEl = document.getElementById("text");
 const authorEl = document.getElementById("author");
+const songBox = document.getElementById("songBox");
 const formBox = document.getElementById("formBox");
 const statusEl = document.getElementById("status");
 const saveBtn = document.getElementById("saveBtn");
@@ -150,6 +156,42 @@ function compressImage(file, maxBytes = 5000000, maxSide = 2400) {
   });
 }
 
+// YouTube ya da Spotify linkinden şarkı bilgisini çıkarır (yt:KİMLİK ya da sp:KİMLİK)
+function parseSong(url) {
+  url = String(url || "").trim();
+  if (!url) return "";
+  let m = url.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/))([A-Za-z0-9_-]{11})/);
+  if (m) return "yt:" + m[1];
+  m = url.match(/open\.spotify\.com\/(?:intl-[a-z-]+\/)?track\/([A-Za-z0-9]{22})/);
+  if (m) return "sp:" + m[1];
+  m = url.match(/^spotify:track:([A-Za-z0-9]{22})/);
+  if (m) return "sp:" + m[1];
+  return null;
+}
+
+// Anının şarkısını fotoğrafın altında küçük bir oynatıcı olarak gösterir
+function showSong(song) {
+  songBox.innerHTML = "";
+  songBox.style.display = "none";
+  const m = String(song || "").match(/^(yt|sp):([A-Za-z0-9_-]+)$/);
+  if (!m) return;
+  const frame = document.createElement("iframe");
+  frame.setAttribute("loading", "lazy");
+  frame.setAttribute("allow", "encrypted-media; clipboard-write; picture-in-picture; fullscreen");
+  frame.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
+  if (m[1] === "yt" && m[2].length === 11) {
+    frame.src = "https://www.youtube-nocookie.com/embed/" + m[2];
+    frame.setAttribute("height", "220");
+  } else if (m[1] === "sp" && m[2].length === 22) {
+    frame.src = "https://open.spotify.com/embed/track/" + m[2];
+    frame.setAttribute("height", "152");
+  } else {
+    return;
+  }
+  songBox.appendChild(frame);
+  songBox.style.display = "block";
+}
+
 function renderMemory(index) {
   if (!memories.length || index < 0 || index >= memories.length) return;
   currentIndex = index;
@@ -162,6 +204,7 @@ function renderMemory(index) {
   }
   textEl.textContent = m.text || "";
   authorEl.textContent = m.name ? "— " + m.name : "";
+  showSong(m.song);
   loadComments(m.id);
   markSeen(m.id);
 }
@@ -277,9 +320,15 @@ saveBtn.onclick = async () => {
   const name = document.getElementById("nameInput").value.trim();
   const text = document.getElementById("memoryInput").value.trim();
   const file = document.getElementById("photoInput").files[0];
+  const song = parseSong(document.getElementById("songInput").value);
 
   if (!name || !text) {
     statusEl.textContent = "Lütfen adını ve anını yaz.";
+    return;
+  }
+
+  if (song === null) {
+    statusEl.textContent = "Şarkı linki anlaşılamadı. YouTube ya da Spotify şarkı linki yapıştır.";
     return;
   }
 
@@ -305,7 +354,7 @@ saveBtn.onclick = async () => {
     const res = await fetch(API, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, text, photoId })
+      body: JSON.stringify({ name, text, photoId, song })
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
