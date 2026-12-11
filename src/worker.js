@@ -5,6 +5,8 @@ function reply(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: JSON_HEADERS });
 }
 
+const SONG_PATTERN = /^(yt:[A-Za-z0-9_-]{11}|sp:[A-Za-z0-9]{22})$/;
+
 async function readJson(request) {
   try {
     return await request.json();
@@ -31,11 +33,14 @@ async function handleMemories(request, env) {
     if (!name || !text) return reply({ error: "Ad ve anı boş olamaz." }, 400);
     if (photoId && !ID_PATTERN.test(photoId)) return reply({ error: "Geçersiz fotoğraf." }, 400);
 
+    const song = String(body.song || "");
+    if (song && !SONG_PATTERN.test(song)) return reply({ error: "Geçersiz şarkı." }, 400);
+
     const createdAt = Date.now();
     const id = createdAt + "-" + crypto.randomUUID();
 
     const index = JSON.parse((await env.MEMORIES.get("index")) || "[]");
-    index.unshift({ id, name, text, photoId, createdAt });
+    index.unshift({ id, name, text, photoId, song, createdAt });
     await env.MEMORIES.put("index", JSON.stringify(index));
 
     return reply({ ok: true, id });
